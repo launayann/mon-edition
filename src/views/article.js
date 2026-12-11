@@ -72,19 +72,32 @@ export async function renderArticle(app, id) {
     </article>`;
 
   // Texte complet : récupéré maintenant si le flux n'en donne qu'un extrait
-  if (fetching) {
-    fetchFullText(a).then((full) => {
-      if (!app.contains(app.querySelector('#content'))) return; // on a changé de page
-      const n = app.querySelector('#notice');
-      if (full) {
-        app.querySelector('#content').innerHTML = cleanHtml(full, a.url);
-        n?.remove();
-      } else if (n) {
-        n.textContent = "Le texte complet n'a pas pu être récupéré. Ouvrez l'article original pour tout lire.";
+  const getFull = () => {
+    const n = app.querySelector('#notice');
+    if (n) n.textContent = 'Récupération du texte complet…';
+    fetchFullText(a).then((r) => {
+      const content = app.querySelector('#content');
+      if (!content) return; // on a changé de page entre-temps
+      const notice = app.querySelector('#notice');
+      if (r.html) {
+        content.innerHTML = cleanHtml(r.html, a.url);
+        notice?.remove();
+      } else if (notice) {
+        notice.innerHTML = r.retry
+          ? 'Connexion trop lente : le texte complet n’a pas pu être récupéré. <button class="btn" id="retry">Réessayer</button>'
+          : 'Le texte complet n’a pas pu être récupéré (le site le bloque ou la page est inhabituelle). Ouvrez l’article original pour tout lire. <button class="btn" id="retry">Réessayer</button>';
+        notice.querySelector('#retry').onclick = getFull;
       }
     });
-  } else if (a.extract_status === 'feed' && !a.is_read) {
-    saveLinks(a, a.content_html, a.url);
+  };
+  if (fetching) getFull();
+  else if (a.extract_status === 'feed' && !a.is_read) saveLinks(a, a.content_html, a.url);
+  else if (a.extract_status === 'failed' && !a.full_html && a.url) {
+    const n = app.querySelector('#notice');
+    if (n) {
+      n.insertAdjacentHTML('beforeend', ' <button class="btn" id="retry">Réessayer</button>');
+      n.querySelector('#retry').onclick = getFull;
+    }
   }
 
   // Marquer comme lu dès l'ouverture

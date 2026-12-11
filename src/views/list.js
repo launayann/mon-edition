@@ -3,6 +3,7 @@ import { supabase, refreshAll } from '../supabase.js';
 import { getPrefs, setPrefs } from '../prefs.js';
 import { renderShell } from './shell.js';
 import { esc, timeAgo, toast, errorMessage } from '../util.js';
+import { prefetchFullText } from '../fulltext.js';
 
 const PAGE_SIZE = 40;
 
@@ -68,7 +69,7 @@ export async function renderList(app, { mode }) {
     }
 
     let q = supabase.from('articles')
-      .select('id, title, feed_title, published_at, summary, image_url, reading_minutes, is_read, is_starred, is_liked, extract_status');
+      .select('id, user_id, url, title, feed_title, published_at, summary, image_url, reading_minutes, is_read, is_starred, is_liked, extract_status');
     if (starred) q = q.eq('is_starred', true).order('starred_at', { ascending: false });
     else {
       if (!getPrefs().showRead) q = q.eq('is_read', false);
@@ -88,6 +89,7 @@ export async function renderList(app, { mode }) {
         : `<div class="empty card"><p class="big">☕</p><p><strong>Vous êtes à jour.</strong></p><p class="muted">Rien de nouveau${folder ? ' dans ce dossier' : ''}.</p></div>`;
     } else {
       listEl.innerHTML = shown.map(card).join('');
+      if (!starred) prefetchFullText(data);
     }
 
     const footer = main.querySelector('#list-footer');
