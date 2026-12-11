@@ -36,7 +36,7 @@ function secretKey(): string {
 }
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, secretKey(), {
-  auth: { persistSession: false },
+  auth: { persistSession: false, autoRefreshToken: false },
 });
 
 function json(data: unknown, status = 200) {
@@ -252,9 +252,14 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
 
   // Qui appelle ? Le planificateur (secret partagé) ou l'utilisateur connecté.
+  // Le secret du planificateur est rangé dans Supabase Vault ; la base le vérifie.
   let userId: string | null = null;
-  const cronSecret = Deno.env.get('CRON_SECRET');
-  const isCron = !!cronSecret && req.headers.get('x-cron-secret') === cronSecret;
+  const given = req.headers.get('x-cron-secret');
+  let isCron = false;
+  if (given) {
+    const { data } = await admin.rpc('check_cron_secret', { given });
+    isCron = data === true;
+  }
   if (!isCron) {
     const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
     const { data } = token ? await admin.auth.getUser(token) : { data: { user: null } };
