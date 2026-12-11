@@ -35,13 +35,26 @@ export function absoluteUrl(href, base) {
   }
 }
 
-// Texte brut d'un fragment HTML.
-export function htmlToText(html, DOMParser) {
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: '’', lsquo: '‘', laquo: '«', raquo: '»', hellip: '…', eacute: 'é', egrave: 'è', agrave: 'à', ccedil: 'ç' };
+
+// Texte brut d'un fragment HTML. Volontairement sans DOM : c'est beaucoup moins
+// coûteux en calcul (l'offre gratuite de Supabase limite le temps de calcul).
+export function htmlToText(html) {
   if (!html) return '';
-  // Un espace après chaque bloc, pour que « </p><p> » ne colle pas deux mots.
-  const spaced = html.replace(/<\/(p|div|li|h[1-6]|tr|td|blockquote|section|article)>|<br\s*\/?>/gi, '$& ');
-  const doc = new DOMParser().parseFromString(`<!doctype html><html><body>${spaced}</body></html>`, 'text/html');
-  return (doc.body?.textContent || '').replace(/\s+/g, ' ').trim();
+  return html
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
+    // Un espace à la place des balises de bloc, pour que « </p><p> » ne colle pas deux mots.
+    .replace(/<\/?(p|div|li|ul|ol|h[1-6]|tr|td|th|blockquote|section|article|figure|figcaption|br|hr|img)\b[^>]*>/gi, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e) => {
+      if (e[0] === '#') {
+        const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
+      }
+      return ENTITIES[e.toLowerCase()] ?? m;
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 // Durée de lecture en minutes (environ 230 mots par minute).

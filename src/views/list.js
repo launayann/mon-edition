@@ -1,5 +1,5 @@
 // Liste des articles : « À lire » (non lus) ou « Favoris » (sauvegardés).
-import { supabase, callRobot } from '../supabase.js';
+import { supabase, refreshAll } from '../supabase.js';
 import { getPrefs, setPrefs } from '../prefs.js';
 import { renderShell } from './shell.js';
 import { esc, timeAgo, toast, errorMessage } from '../util.js';
@@ -114,8 +114,8 @@ export async function renderList(app, { mode }) {
     btn.disabled = true;
     btn.classList.add('spinning');
     try {
-      const r = await callRobot({ action: 'refresh' });
-      toast(r.newArticles ? `${r.newArticles} nouvel(s) article(s)` : 'Rien de nouveau');
+      const n = await refreshAll((left) => { if (left) toast(`Relève en cours… encore ${left} source(s)`); });
+      toast(n ? `${n} nouvel(s) article(s)` : 'Rien de nouveau');
       renderList(app, { mode });
     } catch (err) {
       toast(errorMessage(err), true);

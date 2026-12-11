@@ -104,8 +104,8 @@ test('découvre le flux annoncé dans une page', () => {
 });
 
 test('texte, résumé et temps de lecture', () => {
-  const t = htmlToText('<p>Un   <b>deux</b></p><p>trois</p>', DOMParser);
-  assert.equal(t, 'Un deux trois');
+  const t = htmlToText('<p>Un   <b>deux</b></p><p>trois &amp; l&#8217;<em>IA</em></p>');
+  assert.equal(t, 'Un deux trois & l’IA');
   assert.equal(readingMinutes('mot '.repeat(690)), 3);
   assert.equal(readingMinutes(''), 1);
   assert.ok(makeSummary('mot '.repeat(200), 50).endsWith('…'));

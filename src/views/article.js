@@ -2,16 +2,24 @@
 import DOMPurify from 'dompurify';
 import { supabase } from '../supabase.js';
 import { esc, longDate, toast, errorMessage } from '../util.js';
+import { fetchFullText, saveLinks } from '../fulltext.js';
 
 // Nettoie le HTML venu des sites (sécurité : pas de scripts, pas de formulaires…).
-function cleanHtml(html) {
+// baseUrl sert à corriger les liens et images relatifs.
+function cleanHtml(html, baseUrl) {
   const safe = DOMPurify.sanitize(html || '', {
     FORBID_TAGS: ['style', 'form', 'input', 'button', 'iframe', 'object', 'embed', 'script'],
     FORBID_ATTR: ['style', 'class', 'id', 'width', 'height'],
   });
   const tpl = document.createElement('template');
   tpl.innerHTML = safe;
+  const fix = (el, attr) => {
+    try { el.setAttribute(attr, new URL(el.getAttribute(attr), baseUrl || undefined).href); } catch { /* laissé tel quel */ }
+  };
+  tpl.content.querySelectorAll('[srcset]').forEach((el) => el.removeAttribute('srcset'));
+  tpl.content.querySelectorAll('img[src]').forEach((img) => fix(img, 'src'));
   tpl.content.querySelectorAll('a[href]').forEach((a) => {
+    fix(a, 'href');
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
   });
@@ -26,7 +34,7 @@ function cleanHtml(html) {
 export async function renderArticle(app, id) {
   app.innerHTML = '<p class="loading">Chargement…</p>';
   const { data: a, error } = await supabase.from('articles')
-    .select('id, title, url, author, feed_title, published_at, content_html, full_html, extract_status, image_url, reading_minutes, is_read, is_starred, is_liked, read_progress, shared_count')
+    .select('id, user_id, title, url, author, feed_title, published_at, content_html, full_html, extract_status, image_url, reading_minutes, is_read, is_starred, is_liked, read_progress, shared_count')
     .eq('id', id).single();
   if (error || !a) {
     app.innerHTML = `<p class="error center">Article introuvable.</p><p class="center"><a href="#/">Retour</a></p>`;
@@ -34,7 +42,8 @@ export async function renderArticle(app, id) {
   }
 
   const body = a.full_html || a.content_html || '';
-  const notice = a.extract_status === 'pending' ? 'Le texte complet est en cours de récupération. Voici le résumé du flux.'
+  const fetching = a.extract_status === 'pending' && a.url;
+  const notice = fetching ? 'Récupération du texte complet…'
     : a.extract_status === 'failed' && !a.full_html ? "Le texte complet n'a pas pu être récupéré. Ouvrez l'article original pour tout lire."
     : '';
   const hasLeadImage = a.image_url && !body.includes(a.image_url);
@@ -53,14 +62,30 @@ export async function renderArticle(app, id) {
       <p class="meta">${esc(a.feed_title || '')}${a.reading_minutes ? ` · ${a.reading_minutes} min de lecture` : ''}</p>
       <h1>${esc(a.title)}</h1>
       <p class="meta">${esc(longDate(a.published_at))}${a.author ? ` · ${esc(a.author)}` : ''}</p>
-      ${notice ? `<p class="notice">${esc(notice)}</p>` : ''}
+      ${notice ? `<p class="notice" id="notice">${esc(notice)}</p>` : ''}
       ${hasLeadImage ? `<img class="lead" src="${esc(a.image_url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
-      <div class="reader-content">${cleanHtml(body) || '<p class="muted">Pas de contenu dans le flux.</p>'}</div>
+      <div class="reader-content" id="content">${cleanHtml(body, a.url) || '<p class="muted">Pas de contenu dans le flux.</p>'}</div>
       <footer class="reader-footer">
         ${a.url ? `<a class="btn" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">Lire sur le site d'origine</a>` : ''}
         <button class="btn btn-primary" id="next">Article suivant →</button>
       </footer>
     </article>`;
+
+  // Texte complet : récupéré maintenant si le flux n'en donne qu'un extrait
+  if (fetching) {
+    fetchFullText(a).then((full) => {
+      if (!app.contains(app.querySelector('#content'))) return; // on a changé de page
+      const n = app.querySelector('#notice');
+      if (full) {
+        app.querySelector('#content').innerHTML = cleanHtml(full, a.url);
+        n?.remove();
+      } else if (n) {
+        n.textContent = "Le texte complet n'a pas pu être récupéré. Ouvrez l'article original pour tout lire.";
+      }
+    });
+  } else if (a.extract_status === 'feed' && !a.is_read) {
+    saveLinks(a, a.content_html, a.url);
+  }
 
   // Marquer comme lu dès l'ouverture
   if (!a.is_read) {

@@ -1,5 +1,5 @@
 // Gestion des sources : ajout, import/export OPML, dossiers, suppression.
-import { supabase, callRobot } from '../supabase.js';
+import { supabase, callRobot, refreshAll } from '../supabase.js';
 import { renderShell } from './shell.js';
 import { parseOpml, buildOpml } from '../opml.js';
 import { esc, timeAgo, toast, errorMessage } from '../util.js';
@@ -130,7 +130,7 @@ export async function renderSources(app) {
     if (err) return toast(errorMessage(err), true);
     const added = data?.length || 0;
     toast(added ? `${added} source(s) ajoutée(s). Première relève en cours…` : 'Déjà dans vos sources');
-    if (added) callRobot({ action: 'refresh' }).catch(() => {});
+    if (added) refreshAll().catch(() => {});
     renderSources(app);
   }
 

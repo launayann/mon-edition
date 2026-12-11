@@ -10,3 +10,17 @@ export async function callRobot(body) {
   if (data?.error) throw new Error(data.error);
   return data;
 }
+
+// Relève toutes les sources « en retard », par petits lots (un appel = un lot,
+// pour rester dans les limites gratuites de Supabase). onProgress(n) reçoit le
+// nombre de sources restantes.
+export async function refreshAll(onProgress = () => {}) {
+  let total = 0;
+  for (let i = 0; i < 60; i++) {
+    const r = await callRobot({ action: 'refresh' });
+    total += r.newArticles || 0;
+    onProgress(r.remaining || 0);
+    if (!r.remaining) break;
+  }
+  return total;
+}

@@ -1,26 +1,31 @@
 // Robot de relève de Mon Édition (fonction Supabase, Deno).
 //
-// Deux usages :
-//  - { action: "refresh" } : relève les flux, enregistre les nouveaux articles,
-//    puis récupère le texte complet des articles (mode lecture).
-//    Appelé toutes les 30 min par pg_cron (en-tête x-cron-secret),
-//    ou depuis l'app par l'utilisateur connecté (bouton « Actualiser »).
+// L'offre gratuite de Supabase limite chaque appel à 2 secondes de calcul.
+// Le robot travaille donc par petits lots, et le gros du travail (le texte
+// complet des articles) est fait par le téléphone.
+//
+// Usages :
+//  - { action: "refresh" } : relève un lot de flux « en retard » et renvoie
+//    combien il en reste. Appelé toutes les 2 min par pg_cron (en-tête
+//    x-cron-secret) quand des flux sont en retard, ou en boucle par l'app
+//    (bouton « Actualiser »).
+//  - { action: "page", id } : télécharge la page d'un article de l'utilisateur
+//    et la renvoie telle quelle ; l'app en extrait le texte (Readability).
 //  - { action: "discover", url } : trouve le flux RSS d'un site.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { DOMParser } from 'npm:linkedom@0.18';
-import { Readability } from 'npm:@mozilla/readability@0.6';
 import {
-  parseFeed, htmlToText, readingMinutes, makeSummary, extractLinks,
-  absolutizeHtml, discoverFeeds, pageImage,
+  parseFeed, htmlToText, readingMinutes, makeSummary, discoverFeeds,
 } from './lib.js';
 
-const USER_AGENT = 'MonEdition/1.0 (lecteur RSS personnel)';
-const TIME_BUDGET_MS = 110_000;      // on s'arrête avant la limite de la plateforme
+const USER_AGENT = 'Mozilla/5.0 (compatible; MonEdition/1.0; lecteur RSS personnel)';
 const FEED_TIMEOUT_MS = 15_000;
 const MAX_ITEMS_PER_FEED = 30;
-const MAX_EXTRACTIONS = 40;          // textes complets récupérés par passage
+const FEEDS_PER_CALL = 5;            // petit lot : reste sous la limite de calcul
+const REFRESH_EVERY_MIN = 25;        // un flux est « en retard » après 25 min
 const FULL_TEXT_THRESHOLD = 1500;    // au-delà, le flux contient déjà l'article entier
+const MAX_PAGE_BYTES = 3_000_000;
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -58,18 +63,6 @@ async function fetchWithTimeout(url: string, init: RequestInit = {}, ms = FEED_T
   }
 }
 
-// Exécute des tâches avec au plus `limit` en parallèle.
-async function pool<T>(items: T[], limit: number, worker: (item: T) => Promise<void>, deadline: number) {
-  let i = 0;
-  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (i < items.length && Date.now() < deadline) {
-      const item = items[i++];
-      try { await worker(item); } catch (e) { console.error(e); }
-    }
-  });
-  await Promise.all(runners);
-}
-
 // ---------- Relève d'un flux ----------
 type Feed = {
   id: number; user_id: string; title: string; feed_url: string; site_url: string | null;
@@ -97,7 +90,7 @@ async function refreshFeed(feed: Feed, stats: Record<string, number>) {
     const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
 
     const rows = parsed.items.slice(0, MAX_ITEMS_PER_FEED).filter((it) => it.guid).map((it) => {
-      const plain = htmlToText(it.contentHtml, DOMParser);
+      const plain = htmlToText(it.contentHtml);
       const published = it.published || now;
       const hasFullText = plain.length >= FULL_TEXT_THRESHOLD;
       return {
@@ -110,10 +103,11 @@ async function refreshFeed(feed: Feed, stats: Record<string, number>) {
         author: it.author,
         published_at: published,
         summary: makeSummary(plain),
-        content_html: it.contentHtml ? absolutizeHtml(it.contentHtml, it.url || feed.site_url, DOMParser) : null,
+        content_html: it.contentHtml || null,
         image_url: it.imageUrl,
         reading_minutes: readingMinutes(plain),
-        // Si le flux donne déjà tout le texte, pas besoin d'aller chercher la page.
+        // Si le flux donne déjà tout le texte, pas besoin d'aller chercher la page
+        // (sinon, l'app la récupère à l'ouverture de l'article).
         extract_status: hasFullText || !it.url ? 'feed' : 'pending',
         // Première relève : les vieux articles sont marqués lus pour ne pas tout inonder.
         is_read: firstFetch && new Date(published).getTime() < weekAgo,
@@ -124,13 +118,9 @@ async function refreshFeed(feed: Feed, stats: Record<string, number>) {
       const { data, error } = await admin
         .from('articles')
         .upsert(rows, { onConflict: 'feed_id,guid', ignoreDuplicates: true })
-        .select('id, url, content_html, extract_status, user_id');
+        .select('id');
       if (error) throw error;
       stats.newArticles += data?.length || 0;
-      // Liens cités, pour les articles dont le flux contient déjà le texte complet
-      for (const a of data || []) {
-        if (a.extract_status === 'feed') await saveLinks(a.id, a.user_id, a.content_html, a.url);
-      }
     }
 
     await admin.from('feeds').update({
@@ -148,80 +138,55 @@ async function refreshFeed(feed: Feed, stats: Record<string, number>) {
   }
 }
 
-async function saveLinks(articleId: number, userId: string, html: string | null, baseUrl: string | null) {
-  if (!html || !baseUrl) return;
-  const links = extractLinks(html, baseUrl, DOMParser);
-  if (!links.length) return;
-  await admin.from('article_links').upsert(
-    links.map((l) => ({ article_id: articleId, user_id: userId, url: l.url, domain: l.domain })),
-    { onConflict: 'article_id,url', ignoreDuplicates: true },
-  );
-}
-
-// ---------- Texte complet (mode lecture) ----------
-type PendingArticle = { id: number; user_id: string; url: string; image_url: string | null; content_html: string | null };
-
-async function extractArticle(a: PendingArticle, stats: Record<string, number>) {
-  try {
-    const res = await fetchWithTimeout(a.url, { headers: { Accept: 'text/html' } });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const type = res.headers.get('content-type') || '';
-    if (!type.includes('html')) throw new Error('Pas une page HTML');
-    const html = await res.text();
-    const pageUrl = res.url || a.url;
-
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    const article = new Readability(doc as unknown as Document, { charThreshold: 300 }).parse();
-    if (!article?.content) throw new Error('Texte introuvable');
-
-    const full = absolutizeHtml(article.content, pageUrl, DOMParser);
-    const plain = htmlToText(full, DOMParser);
-    await admin.from('articles').update({
-      full_html: full,
-      extract_status: 'done',
-      reading_minutes: readingMinutes(plain),
-      image_url: a.image_url || pageImage(html, pageUrl, DOMParser),
-      summary: makeSummary(plain),
-    }).eq('id', a.id);
-    await saveLinks(a.id, a.user_id, full, pageUrl);
-    stats.extracted++;
-  } catch (_e) {
-    // On garde le contenu du flux : l'article reste lisible, en version courte.
-    await admin.from('articles').update({ extract_status: 'failed' }).eq('id', a.id);
-    await saveLinks(a.id, a.user_id, a.content_html, a.url);
-  }
-}
-
 async function refresh(userId: string | null) {
-  const deadline = Date.now() + TIME_BUDGET_MS;
-  const stats = { feedsOk: 0, feedsFailed: 0, newArticles: 0, extracted: 0 };
+  const stats = { feedsOk: 0, feedsFailed: 0, newArticles: 0, remaining: 0 };
+  const due = new Date(Date.now() - REFRESH_EVERY_MIN * 60_000).toISOString();
 
   let q = admin.from('feeds')
-    .select('id, user_id, title, feed_url, site_url, etag, last_modified, last_success_at, error_count')
+    .select('id, user_id, title, feed_url, site_url, etag, last_modified, last_success_at, last_fetched_at, error_count')
+    .or(`last_fetched_at.is.null,last_fetched_at.lt.${due}`)
     .order('last_fetched_at', { ascending: true, nullsFirst: true })
     .limit(300);
   if (userId) q = q.eq('user_id', userId);
-  const { data: feeds, error } = await q;
+  const { data, error } = await q;
   if (error) throw error;
 
-  // Une source en erreur depuis longtemps n'est retentée qu'une fois sur 6 environ.
-  const toFetch = (feeds || []).filter((f) => f.error_count < 5 || Math.random() < 0.17);
-  await pool(toFetch as Feed[], 8, (f) => refreshFeed(f, stats), deadline - 20_000);
+  // Une source en erreur depuis longtemps n'est retentée qu'une fois toutes les 6 h.
+  const sixHoursAgo = Date.now() - 6 * 3600_000;
+  const late = ((data || []) as (Feed & { last_fetched_at: string | null })[]).filter((f) =>
+    f.error_count < 5 || !f.last_fetched_at || new Date(f.last_fetched_at).getTime() < sixHoursAgo);
 
-  let pq = admin.from('articles')
-    .select('id, user_id, url, image_url, content_html')
-    .eq('extract_status', 'pending')
-    .order('published_at', { ascending: false })
-    .limit(MAX_EXTRACTIONS);
-  if (userId) pq = pq.eq('user_id', userId);
-  const { data: pending } = await pq;
-  await pool((pending || []) as PendingArticle[], 6, (a) => extractArticle(a, stats), deadline);
-
+  const batch = late.slice(0, FEEDS_PER_CALL);
+  stats.remaining = late.length - batch.length;
+  await Promise.all(batch.map((f) => refreshFeed(f, stats)));
   return stats;
+}
+
+// ---------- Télécharger la page d'un article (pour l'app) ----------
+function isPublicHttpUrl(raw: string) {
+  let u: URL;
+  try { u = new URL(raw); } catch { return false; }
+  if (!/^https?:$/.test(u.protocol)) return false;
+  const h = u.hostname.toLowerCase();
+  if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal') || !h.includes('.')) return false;
+  if (/^[\d.]+$/.test(h) || h.includes(':')) return false; // pas d'adresse IP brute
+  return true;
+}
+
+async function getPage(userId: string, id: number) {
+  const { data: art } = await admin.from('articles').select('url').eq('id', id).eq('user_id', userId).single();
+  if (!art?.url || !isPublicHttpUrl(art.url)) throw new Error('Adresse non prise en charge');
+  const res = await fetchWithTimeout(art.url, { headers: { Accept: 'text/html' } }, 12_000);
+  if (!res.ok) throw new Error(`Le site répond ${res.status}`);
+  if (!(res.headers.get('content-type') || '').includes('html')) throw new Error('Pas une page web');
+  const html = await res.text();
+  if (html.length > MAX_PAGE_BYTES) throw new Error('Page trop lourde');
+  return { html, url: res.url || art.url };
 }
 
 // ---------- Trouver le flux d'un site ----------
 async function discover(url: string) {
+  if (!isPublicHttpUrl(url)) throw new Error('Adresse non valide');
   const res = await fetchWithTimeout(url);
   if (!res.ok) throw new Error(`Le site répond ${res.status}`);
   const body = await res.text();
@@ -269,6 +234,10 @@ Deno.serve(async (req) => {
 
   try {
     const body = await req.json().catch(() => ({}));
+    if (body.action === 'page') {
+      if (!userId) return json({ error: 'Non autorisé' }, 401);
+      return json(await getPage(userId, Number(body.id)));
+    }
     if (body.action === 'discover') {
       if (!userId) return json({ error: 'Non autorisé' }, 401);
       return json({ feeds: await discover(String(body.url || '')) });
