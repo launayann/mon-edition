@@ -4,18 +4,18 @@ import { getPrefs, setPrefs } from '../prefs.js';
 import { renderShell } from './shell.js';
 import { esc, timeAgo, toast, errorMessage } from '../util.js';
 import { prefetchFullText } from '../fulltext.js';
+import { splitCommercial, FILTER_COLUMNS } from '../commercial.js';
 
 const PAGE_SIZE = 40;
 
 export async function renderList(app, { mode }) {
   const starred = mode === 'starred';
   const prefs = getPrefs();
-  const today = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 
   const main = renderShell(app, {
     active: mode,
-    title: starred ? 'Favoris' : 'Mon Édition',
-    subtitle: starred ? 'Vos articles sauvegardés' : today,
+    title: starred ? 'Favoris' : 'À lire',
+    subtitle: starred ? 'Vos articles sauvegardés' : 'Tous les articles non lus',
     actions: `<button class="icon-btn" id="refresh" aria-label="Actualiser les sources" title="Actualiser">⟳</button>`,
   });
 
@@ -34,6 +34,8 @@ export async function renderList(app, { mode }) {
   let folder = prefs.folder && folders.has(prefs.folder) ? prefs.folder : null;
   let offset = 0;
   let shown = [];
+  let discarded = [];
+  let showDiscarded = false;
 
   const drawChips = () => {
     const chip = (name, label, count) => `
@@ -56,7 +58,7 @@ export async function renderList(app, { mode }) {
   const feedIdsInFolder = () => (feeds || []).filter((f) => f.folder === folder).map((f) => f.id);
 
   async function load(reset) {
-    if (reset) { offset = 0; shown = []; }
+    if (reset) { offset = 0; shown = []; discarded = []; }
     const listEl = main.querySelector('#list');
     if (!(feeds || []).length && !starred) {
       listEl.innerHTML = `
@@ -69,7 +71,7 @@ export async function renderList(app, { mode }) {
     }
 
     let q = supabase.from('articles')
-      .select('id, user_id, url, title, feed_title, published_at, summary, image_url, reading_minutes, is_read, is_starred, is_liked, extract_status');
+      .select(`id, user_id, title, published_at, image_url, reading_minutes, is_read, extract_status, ${FILTER_COLUMNS}`);
     if (starred) q = q.eq('is_starred', true).order('starred_at', { ascending: false });
     else {
       if (!getPrefs().showRead) q = q.eq('is_read', false);
@@ -79,24 +81,44 @@ export async function renderList(app, { mode }) {
     const { data, error } = await q.range(offset, offset + PAGE_SIZE - 1);
     if (error) { listEl.innerHTML = `<p class="error center">${esc(errorMessage(error))}</p>`; return; }
 
-    shown = shown.concat(data);
     offset += data.length;
+    // Les favoris ne sont jamais filtrés ; ailleurs, la pub est mise de côté.
+    if (starred) shown = shown.concat(data);
+    else {
+      const split = await splitCommercial(data);
+      shown = shown.concat(split.kept);
+      discarded = discarded.concat(split.discarded);
+    }
     sessionStorage.setItem('mon-edition-list', JSON.stringify(shown.map((a) => a.id)));
+    if (!starred) prefetchFullText(shown.slice(-PAGE_SIZE));
+    draw(data.length === PAGE_SIZE);
+  }
 
+  function draw(hasMore) {
+    const listEl = main.querySelector('#list');
     if (!shown.length) {
       listEl.innerHTML = starred
         ? `<div class="empty card"><p>Aucun favori pour l'instant.</p><p class="muted">Touchez ⭐ dans un article pour le garder ici.</p></div>`
         : `<div class="empty card"><p class="big">☕</p><p><strong>Vous êtes à jour.</strong></p><p class="muted">Rien de nouveau${folder ? ' dans ce dossier' : ''}.</p></div>`;
     } else {
       listEl.innerHTML = shown.map(card).join('');
-      if (!starred) prefetchFullText(data);
+    }
+
+    if (showDiscarded && discarded.length) {
+      listEl.insertAdjacentHTML('beforeend', `<h2 class="section-title">🚫 Écartés comme publicité</h2>`
+        + discarded.map((a) => card({ ...a, summary: a.discardReason })).join(''));
     }
 
     const footer = main.querySelector('#list-footer');
     footer.innerHTML = `
-      ${data.length === PAGE_SIZE ? '<button class="btn" id="more">Charger plus</button>' : ''}
+      ${discarded.length && !showDiscarded ? `<button class="btn-link" id="show-discarded">Voir les ${discarded.length} article(s) écarté(s) comme publicité</button>` : ''}
+      ${hasMore ? '<button class="btn" id="more">Charger plus</button>' : ''}
       ${!starred && shown.some((a) => !a.is_read) ? '<button class="btn" id="mark-all">Tout marquer comme lu</button>' : ''}`;
     footer.querySelector('#more')?.addEventListener('click', () => load(false));
+    footer.querySelector('#show-discarded')?.addEventListener('click', () => {
+      showDiscarded = true;
+      draw(hasMore);
+    });
     footer.querySelector('#mark-all')?.addEventListener('click', markAllRead);
   }
 
@@ -130,7 +152,7 @@ export async function renderList(app, { mode }) {
   load(true);
 }
 
-function card(a) {
+export function card(a) {
   return `
     <a class="article-card ${a.is_read ? 'read' : ''}" href="#/article/${a.id}">
       <div class="article-card-text">

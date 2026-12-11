@@ -2,7 +2,8 @@
 import { esc } from '../util.js';
 
 const NAV = [
-  { key: 'unread', href: '#/', icon: '📰', label: 'À lire' },
+  { key: 'edition', href: '#/', icon: '🗞️', label: 'Édition' },
+  { key: 'unread', href: '#/tout', icon: '📰', label: 'À lire' },
   { key: 'starred', href: '#/favoris', icon: '⭐', label: 'Favoris' },
   { key: 'sources', href: '#/sources', icon: '📚', label: 'Sources' },
   { key: 'settings', href: '#/reglages', icon: '⚙️', label: 'Réglages' },

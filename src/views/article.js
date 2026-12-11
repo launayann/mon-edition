@@ -3,6 +3,8 @@ import DOMPurify from 'dompurify';
 import { supabase } from '../supabase.js';
 import { esc, longDate, toast, errorMessage } from '../util.js';
 import { fetchFullText, saveLinks } from '../fulltext.js';
+import { getModel, setCommercialLabel } from '../commercial.js';
+import { classify } from '../classifier.js';
 
 // Nettoie le HTML venu des sites (sécurité : pas de scripts, pas de formulaires…).
 // baseUrl sert à corriger les liens et images relatifs.
@@ -34,7 +36,7 @@ function cleanHtml(html, baseUrl) {
 export async function renderArticle(app, id) {
   app.innerHTML = '<p class="loading">Chargement…</p>';
   const { data: a, error } = await supabase.from('articles')
-    .select('id, user_id, title, url, author, feed_title, published_at, content_html, full_html, extract_status, image_url, reading_minutes, is_read, is_starred, is_liked, read_progress, shared_count')
+    .select('id, user_id, title, url, author, feed_title, summary, commercial_label, published_at, content_html, full_html, extract_status, image_url, reading_minutes, is_read, is_starred, is_liked, read_progress, shared_count')
     .eq('id', id).single();
   if (error || !a) {
     app.innerHTML = `<p class="error center">Article introuvable.</p><p class="center"><a href="#/">Retour</a></p>`;
@@ -46,6 +48,7 @@ export async function renderArticle(app, id) {
   const notice = fetching ? 'Récupération du texte complet…'
     : a.extract_status === 'failed' && !a.full_html ? "Le texte complet n'a pas pu être récupéré. Ouvrez l'article original pour tout lire."
     : '';
+  const verdict = classify(a, await getModel());
   const hasLeadImage = a.image_url && !body.includes(a.image_url);
 
   app.innerHTML = `
@@ -62,12 +65,14 @@ export async function renderArticle(app, id) {
       <p class="meta">${esc(a.feed_title || '')}${a.reading_minutes ? ` · ${a.reading_minutes} min de lecture` : ''}</p>
       <h1>${esc(a.title)}</h1>
       <p class="meta">${esc(longDate(a.published_at))}${a.author ? ` · ${esc(a.author)}` : ''}</p>
+      ${verdict.commercial ? `<p class="notice notice-pub">🚫 Écarté comme publicité : ${esc(verdict.reason)}. <button class="btn btn-small" id="not-pub">Ce n'est pas de la pub</button></p>` : ''}
       ${notice ? `<p class="notice" id="notice">${esc(notice)}</p>` : ''}
       ${hasLeadImage ? `<img class="lead" src="${esc(a.image_url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
       <div class="reader-content" id="content">${cleanHtml(body, a.url) || '<p class="muted">Pas de contenu dans le flux.</p>'}</div>
       <footer class="reader-footer">
         ${a.url ? `<a class="btn" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">Lire sur le site d'origine</a>` : ''}
         <button class="btn btn-primary" id="next">Article suivant →</button>
+        ${verdict.commercial ? '' : '<button class="btn-link" id="is-pub">🚫 C’est de la pub : ne plus me montrer ce genre d’article</button>'}
       </footer>
     </article>`;
 
@@ -159,6 +164,20 @@ export async function renderArticle(app, id) {
       a.shared_count = (a.shared_count || 0) + 1;
     } catch { /* partage annulé */ }
   };
+  app.querySelector('#is-pub')?.addEventListener('click', async () => {
+    try {
+      await setCommercialLabel(id, true);
+      toast('Noté : les articles de ce genre seront écartés');
+      app.querySelector('#next').click();
+    } catch (err) { toast(errorMessage(err), true); }
+  });
+  app.querySelector('#not-pub')?.addEventListener('click', async (e) => {
+    try {
+      await setCommercialLabel(id, false);
+      e.currentTarget.closest('.notice').remove();
+      toast('Noté : ce n’est pas de la pub');
+    } catch (err) { toast(errorMessage(err), true); }
+  });
   app.querySelector('#next').onclick = () => {
     const ids = JSON.parse(sessionStorage.getItem('mon-edition-list') || '[]');
     const next = ids[ids.indexOf(id) + 1];

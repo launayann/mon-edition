@@ -5,6 +5,7 @@ import { supabase } from './supabase.js';
 import { applyPrefs } from './prefs.js';
 import { renderLogin } from './views/login.js';
 import { renderList } from './views/list.js';
+import { renderEdition } from './views/edition.js';
 import { renderArticle } from './views/article.js';
 import { renderSources } from './views/sources.js';
 import { renderSettings } from './views/settings.js';
@@ -30,10 +31,11 @@ function route() {
   window.scrollTo(0, 0);
   switch (page) {
     case 'article': return renderArticle(app, Number(id));
+    case 'tout': return renderList(app, { mode: 'unread' });
     case 'favoris': return renderList(app, { mode: 'starred' });
     case 'sources': return renderSources(app);
     case 'reglages': return renderSettings(app, session);
-    default: return renderList(app, { mode: 'unread' });
+    default: return renderEdition(app);
   }
 }
 

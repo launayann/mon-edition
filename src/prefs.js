@@ -1,6 +1,6 @@
 // Réglages de lecture, gardés sur l'appareil.
 const KEY = 'mon-edition-prefs';
-const DEFAULTS = { fontSize: 19, font: 'serif', theme: 'auto', showRead: false, folder: null };
+const DEFAULTS = { fontSize: 19, font: 'serif', theme: 'auto', showRead: false, folder: null, morningHour: 7, eveningHour: 18 };
 
 export function getPrefs() {
   try {

@@ -30,6 +30,17 @@ export function renderSettings(app, session) {
       <label class="switch"><input type="checkbox" id="show-read" ${p.showRead ? 'checked' : ''}> Afficher aussi les articles déjà lus dans « À lire »</label>
     </section>
 
+    <section class="card form">
+      <h2>Éditions</h2>
+      <p class="muted">Chaque édition rassemble les articles arrivés depuis la précédente.</p>
+      <label><span>Bouclage de l'édition du matin</span>
+        <select id="morning">${hourOptions(3, 12, p.morningHour)}</select>
+      </label>
+      <label><span>Bouclage de l'édition du soir</span>
+        <select id="evening">${hourOptions(13, 23, p.eveningHour)}</select>
+      </label>
+    </section>
+
     <section class="card form" id="install-card" hidden>
       <h2>Installer l'app</h2>
       <p class="muted">Ajoute Mon Édition à l'écran d'accueil, comme une vraie application.</p>
@@ -41,7 +52,7 @@ export function renderSettings(app, session) {
       <p>Connecté avec <strong>${esc(session.user.email)}</strong></p>
       <button class="btn" id="logout">Se déconnecter</button>
     </section>
-    <p class="muted center small">Mon Édition · version 1</p>`;
+    <p class="muted center small">Mon Édition · version 2</p>`;
 
   main.querySelector('#size').oninput = (e) => {
     setPrefs({ fontSize: Number(e.target.value) });
@@ -50,6 +61,8 @@ export function renderSettings(app, session) {
   main.querySelectorAll('input[name="font"]').forEach((r) => { r.onchange = () => setPrefs({ font: r.value }); });
   main.querySelectorAll('input[name="theme"]').forEach((r) => { r.onchange = () => setPrefs({ theme: r.value }); });
   main.querySelector('#show-read').onchange = (e) => setPrefs({ showRead: e.target.checked });
+  main.querySelector('#morning').onchange = (e) => setPrefs({ morningHour: Number(e.target.value) });
+  main.querySelector('#evening').onchange = (e) => setPrefs({ eveningHour: Number(e.target.value) });
   main.querySelector('#logout').onclick = () => supabase.auth.signOut();
 
   if (window.__installPrompt) {
@@ -61,4 +74,10 @@ export function renderSettings(app, session) {
       main.querySelector('#install-card').hidden = true;
     };
   }
+}
+
+function hourOptions(from, to, current) {
+  let html = '';
+  for (let h = from; h <= to; h++) html += `<option value="${h}" ${h === current ? 'selected' : ''}>${h} h</option>`;
+  return html;
 }
