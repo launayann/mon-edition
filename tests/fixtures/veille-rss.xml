@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">
+<channel>
+<title>Veille RSS</title>
+<link>https://veille-rss.forge.apps.education.fr/</link>
+<description>Les actualités de l'Éducation nationale et du numérique éducatif.</description>
+<atom:link href="https://veille-rss.forge.apps.education.fr/flux/tout.xml" rel="self" type="application/rss+xml"/>
+<item>
+<title>
+L’enceinte-réveil connectée Amazon Echo Spot est à 44,99 €, son prix le plus bas sur Amazon
+</title>
+<link>
+https://www.numerama.com/tech/2399155-lenceinte-reveil-connectee-amazon-echo-spot-est-a-4499-e-son-prix-le-plus-bas-sur-amazon.html
+</link>
+<guid isPermaLink="false">veille-rss-abe3b3e24edb</guid>
+<pubDate>Fri, 11 Dec 2026 16:45:00 GMT</pubDate>
+<category>Numérique et sciences</category>
+<source url="https://veille-rss.forge.apps.education.fr/flux/numerama.xml">Numerama</source>
+<description>&lt;p&gt;&lt;img src="https://img.numerama.com/a.png" alt=""&gt;&lt;/p&gt;&lt;p&gt;[Deal du jour] L’Echo Spot d’Amazon est une enceinte Bluetooth.&lt;/p&gt;&lt;p&gt;Source : Numerama&lt;/p&gt;</description>
+<enclosure url="https://img.numerama.com/a.png" type="image/png" length="0"/>
+<media:content url="https://img.numerama.com/a.png" medium="image"/>
+</item>
+<item>
+<title>L’IA comme outil, l’élève comme auteur</title>
+<link>http://edubase.eduscol.education.fr/fiche/24112</link>
+<guid isPermaLink="false">veille-rss-76a82ad34420</guid>
+<pubDate>Thu, 10 Dec 2026 23:00:00 GMT</pubDate>
+<category>Institutions</category>
+<source url="https://veille-rss.forge.apps.education.fr/flux/edubase.xml">Édubase</source>
+<description>&lt;p&gt;Ce projet propose un accompagnement à l'usage des outils d'IAG.&lt;/p&gt;</description>
+</item>
+</channel>
+</rss>
