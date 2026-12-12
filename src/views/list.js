@@ -149,7 +149,7 @@ export async function renderList(app, { mode }) {
   };
 
   drawChips();
-  load(true);
+  return load(true);
 }
 
 export function card(a) {

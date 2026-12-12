@@ -36,7 +36,7 @@ export async function renderEdition(app, k = 0) {
     w.inProgress ? Promise.resolve({ count: 0 })
       : supabase.from('articles').select('id', { count: 'exact', head: true })
         .gte('fetched_at', editionWindow(now, 0, hours).end.toISOString()).eq('is_read', false),
-    supabase.from('articles').select('feed_id, read_progress, is_liked, is_starred').gte('read_at', since30).limit(1000),
+    supabase.from('articles').select('feed_id, read_progress, is_liked, is_starred').gte('read_at', since30).lt('read_at', w.start.toISOString()).limit(1000),
   ]);
   if (artRes.error) {
     main.innerHTML = `<p class="error center">${esc(errorMessage(artRes.error))}</p>`;
@@ -48,7 +48,8 @@ export async function renderEdition(app, k = 0) {
   const readCount = kept.filter((a) => a.is_read).length;
   const affinity = folderAffinity(signalsRes.data || [], folderOf);
 
-  // Rubriques : les plus lues d'abord ; dans chaque rubrique, non lus d'abord.
+  // Rubriques : les plus lues d'abord (selon les lectures d'avant cette édition,
+  // pour que l'ordre ne bouge pas pendant qu'on lit). Articles : du plus récent au plus ancien.
   const sections = new Map();
   for (const a of kept) {
     const f = folderOf.get(a.feed_id) || 'Autres';
@@ -57,7 +58,6 @@ export async function renderEdition(app, k = 0) {
   }
   const ordered = [...sections.entries()].sort((x, y) =>
     (affinity.get(y[0]) || 0) - (affinity.get(x[0]) || 0) || x[0].localeCompare(y[0], 'fr'));
-  for (const [, list] of ordered) list.sort((x, y) => x.is_read - y.is_read);
 
   // « Article suivant » suit l'ordre de l'édition
   const flat = ordered.flatMap(([, list]) => list);
@@ -109,13 +109,15 @@ export async function renderEdition(app, k = 0) {
   prefetchFullText(flat);
 
   // --- Actions ---
-  main.querySelector('#prev').onclick = () => renderEdition(app, k + 1);
-  main.querySelector('#latest')?.addEventListener('click', () => renderEdition(app, 0));
-  main.querySelector('#in-progress')?.addEventListener('click', () => renderEdition(app, -1));
-  main.querySelector('#to-in-progress')?.addEventListener('click', () => renderEdition(app, -1));
+  // Chaque édition a sa propre adresse : le bouton Retour y ramène.
+  const go = (n) => { location.hash = n === 0 ? '#/' : `#/edition/${n}`; };
+  main.querySelector('#prev').onclick = () => go(k + 1);
+  main.querySelector('#latest')?.addEventListener('click', () => go(0));
+  main.querySelector('#in-progress')?.addEventListener('click', () => go(-1));
+  main.querySelector('#to-in-progress')?.addEventListener('click', () => go(-1));
   if (k < 0) {
     main.querySelector('.edition-nav').insertAdjacentHTML('beforeend', '<button class="btn-link" id="back-latest">Dernière édition bouclée</button>');
-    main.querySelector('#back-latest').onclick = () => renderEdition(app, 0);
+    main.querySelector('#back-latest').onclick = () => go(0);
   }
 
   main.querySelector('#finish')?.addEventListener('click', async () => {

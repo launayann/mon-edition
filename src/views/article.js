@@ -34,6 +34,7 @@ function cleanHtml(html, baseUrl) {
 }
 
 export async function renderArticle(app, id) {
+  sessionStorage.setItem('mon-edition-dernier-article', String(id));
   app.innerHTML = '<p class="loading">Chargement…</p>';
   const { data: a, error } = await supabase.from('articles')
     .select('id, user_id, title, url, author, feed_title, summary, commercial_label, published_at, content_html, full_html, extract_status, image_url, reading_minutes, is_read, is_starred, is_liked, read_progress, shared_count')
