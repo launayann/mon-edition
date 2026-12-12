@@ -60,7 +60,7 @@ async function route() {
   const back = fromArticle ? JSON.parse(sessionStorage.getItem(RETURN_KEY) || 'null') : null;
   window.scrollTo(0, 0);
   await render(page, id);
-  if (back && back.hash === currentHash && location.hash === currentHash) {
+  if (back && back.hash === currentHash && (location.hash || '#/') === currentHash) {
     const last = Number(sessionStorage.getItem('mon-edition-dernier-article'));
     const card = last && app.querySelector(`a[href="#/article/${last}"]`);
     // On se place sur le dernier article lu (même après « Article suivant ») ;
