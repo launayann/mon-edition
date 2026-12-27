@@ -5,6 +5,7 @@ import { renderShell } from './shell.js';
 import { esc, timeAgo, toast, errorMessage } from '../util.js';
 import { prefetchFullText } from '../fulltext.js';
 import { splitCommercial, FILTER_COLUMNS } from '../commercial.js';
+import { displayTexts, loadTranslations, translateCards } from '../traduction/listes.js';
 
 const PAGE_SIZE = 40;
 
@@ -91,6 +92,7 @@ export async function renderList(app, { mode }) {
     }
     sessionStorage.setItem('mon-edition-list', JSON.stringify(shown.map((a) => a.id)));
     if (!starred) prefetchFullText(shown.slice(-PAGE_SIZE));
+    await loadTranslations([...shown, ...discarded]);
     draw(data.length === PAGE_SIZE);
   }
 
@@ -108,6 +110,8 @@ export async function renderList(app, { mode }) {
       listEl.insertAdjacentHTML('beforeend', `<h2 class="section-title">🚫 Écartés comme publicité</h2>`
         + discarded.map((a) => card({ ...a, summary: a.discardReason })).join(''));
     }
+
+    translateCards(listEl, showDiscarded ? [...shown, ...discarded] : shown, () => renderList(app, { mode }));
 
     const footer = main.querySelector('#list-footer');
     footer.innerHTML = `
@@ -153,12 +157,13 @@ export async function renderList(app, { mode }) {
 }
 
 export function card(a) {
+  const { title, summary } = displayTexts(a);
   return `
-    <a class="article-card ${a.is_read ? 'read' : ''}" href="#/article/${a.id}">
+    <a class="article-card ${a.is_read ? 'read' : ''}" data-article="${a.id}" href="#/article/${a.id}">
       <div class="article-card-text">
         <p class="meta">${esc(a.feed_title || '')} · ${esc(timeAgo(a.published_at))}${a.reading_minutes ? ` · ${a.reading_minutes} min` : ''}</p>
-        <h2>${esc(a.title)}</h2>
-        ${a.summary ? `<p class="summary">${esc(a.summary)}</p>` : ''}
+        <h2>${esc(title)}</h2>
+        ${summary ? `<p class="summary">${esc(summary)}</p>` : ''}
         <p class="badges">${a.is_starred ? '⭐' : ''}${a.is_liked ? '❤️' : ''}</p>
       </div>
       ${a.image_url ? `<img class="thumb" src="${esc(a.image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}

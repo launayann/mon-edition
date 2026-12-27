@@ -8,6 +8,7 @@ import { esc, toast, errorMessage } from '../util.js';
 import { editionWindow, editionTitle, hourLabel, folderAffinity } from '../edition.js';
 import { splitCommercial, setCommercialLabel, FILTER_COLUMNS } from '../commercial.js';
 import { prefetchFullText } from '../fulltext.js';
+import { displayTexts, loadTranslations, translateCards } from '../traduction/listes.js';
 
 const MAX_ARTICLES = 400;
 
@@ -45,6 +46,7 @@ export async function renderEdition(app, k = 0) {
 
   const folderOf = new Map((feedsRes.data || []).map((f) => [f.id, f.folder]));
   const { kept, discarded } = await splitCommercial(artRes.data || []);
+  await loadTranslations([...kept, ...discarded]);
   const readCount = kept.filter((a) => a.is_read).length;
   const affinity = folderAffinity(signalsRes.data || [], folderOf);
 
@@ -100,13 +102,14 @@ export async function renderEdition(app, k = 0) {
         <p class="muted small">Vérifiez de temps en temps : si un article n'est pas de la pub, dites-le, l'app apprendra.</p>
         ${discarded.map((a) => `
           <div class="discarded-item">
-            <a href="#/article/${a.id}"><strong>${esc(a.title)}</strong></a>
+            <a href="#/article/${a.id}"><strong>${esc(displayTexts(a).title)}</strong></a>
             <p class="meta">${esc(a.feed_title || '')} · ${esc(a.discardReason)}</p>
             <button class="btn btn-small" data-notpub="${a.id}">Ce n'est pas de la pub</button>
           </div>`).join('')}
       </details>` : ''}`;
 
   prefetchFullText(flat);
+  translateCards(main, flat, () => renderEdition(app, k));
 
   // --- Actions ---
   // Chaque édition a sa propre adresse : le bouton Retour y ramène.
