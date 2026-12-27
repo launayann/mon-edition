@@ -16,6 +16,8 @@ Le propriétaire est débutant en code : expliquer simplement, en français, et 
 
 - V2 (faite) : `src/edition.js` (fenêtres des éditions, heures dans les préférences de l'appareil), `src/classifier.js` (règles + Bayes naïf, testés dans `tests/v2.test.js`), `src/commercial.js` (chargement des exemples, colonne `articles.commercial_label`). Tout le filtrage se fait dans l'app.
 
+- Traduction anglais → français : `src/traduction/` (`moteur.js` = moteur Bergamot de Firefox, exécuté sur l'appareil ; `langue.js` et `blocs.js` = fonctions pures testées ; `memoire.js` = traductions gardées dans IndexedDB). Fichiers de Mozilla dans `public/traduction/` (voir LISEZMOI.md). Le HTML traduit repasse par DOMPurify. La base garde toujours les textes originaux (le filtre pub en dépend).
+
 ## Feuille de route
 V3 : surveillance de pages sans RSS (modes Liste / Page) + regroupement par sujet.
 V4 : recommandations de sources à partir des likes / lectures / liens cités (`article_links`, `cited_domains`), abonnement à l'essai.

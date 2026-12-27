@@ -11,6 +11,7 @@ installable sur Android, gratuite, que j'ai construite avec Claude.
 - Favoris ⭐, « j'aime » ❤️, partage Android
 - Accessible aussi sur PC à la même adresse : mes favoris sont synchronisés
 - Enregistrement discret de ce que je lis et des liens cités (pour les recommandations à venir)
+- Traduction automatique des articles en anglais, gratuite et faite sur l'appareil (moteur de Firefox)
 
 ## Comment c'est construit
 

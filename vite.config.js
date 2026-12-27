@@ -25,6 +25,13 @@ export default defineConfig({
       workbox: {
         // Les articles viennent de Supabase : on ne met en cache que l'app elle-même.
         navigateFallback: 'index.html',
+        // Le traducteur (28 Mo) n'est téléchargé que si on l'active, puis gardé sur l'appareil.
+        globIgnores: ['traduction/**'],
+        runtimeCaching: [{
+          urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.includes('/traduction/'),
+          handler: 'CacheFirst',
+          options: { cacheName: 'traducteur', cacheableResponse: { statuses: [200] } },
+        }],
       },
     }),
   ],

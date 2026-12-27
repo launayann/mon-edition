@@ -261,3 +261,8 @@ legend { font-weight: 600; margin-bottom: .3rem; }
 .discarded-item .meta { margin: .2rem 0 .5rem; }
 .btn-small { min-height: 36px; padding: .3rem .8rem; font-size: .85rem; }
 .notice-pub { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+
+/* --- Traduction --- */
+.offer { margin-top: .75rem; }
+.offer p { margin: 0 0 .6rem; }
+.notice-translation { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }

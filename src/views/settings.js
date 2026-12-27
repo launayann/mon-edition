@@ -2,7 +2,8 @@
 import { supabase } from '../supabase.js';
 import { getPrefs, setPrefs } from '../prefs.js';
 import { renderShell } from './shell.js';
-import { esc } from '../util.js';
+import { esc, toast } from '../util.js';
+import { enableTranslation } from '../traduction/listes.js';
 
 export function renderSettings(app, session) {
   const main = renderShell(app, { active: 'settings', title: 'Réglages' });
@@ -41,6 +42,12 @@ export function renderSettings(app, session) {
       </label>
     </section>
 
+    <section class="card form">
+      <h2>Traduction</h2>
+      <label class="switch"><input type="checkbox" id="translate" ${p.translate ? 'checked' : ''}> Traduire automatiquement les articles en anglais</label>
+      <p class="muted small">Gratuit. Le traducteur se télécharge une seule fois (environ 28 Mo), puis fonctionne sur cet appareil. L'original reste accessible dans chaque article.</p>
+    </section>
+
     <section class="card form" id="install-card" hidden>
       <h2>Installer l'app</h2>
       <p class="muted">Ajoute Mon Édition à l'écran d'accueil, comme une vraie application.</p>
@@ -63,6 +70,20 @@ export function renderSettings(app, session) {
   main.querySelector('#show-read').onchange = (e) => setPrefs({ showRead: e.target.checked });
   main.querySelector('#morning').onchange = (e) => setPrefs({ morningHour: Number(e.target.value) });
   main.querySelector('#evening').onchange = (e) => setPrefs({ eveningHour: Number(e.target.value) });
+  main.querySelector('#translate').onchange = async (e) => {
+    const box = e.target;
+    if (!box.checked) { setPrefs({ translate: false }); return; }
+    box.disabled = true;
+    toast('Préparation du traducteur…');
+    try {
+      await enableTranslation();
+      toast('Traduction activée');
+    } catch {
+      box.checked = false;
+      toast('Le traducteur n’a pas pu être installé. Vérifiez la connexion et réessayez.', true);
+    }
+    box.disabled = false;
+  };
   main.querySelector('#logout').onclick = () => supabase.auth.signOut();
 
   if (window.__installPrompt) {
